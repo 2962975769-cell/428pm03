@@ -150,17 +150,17 @@ class PaymentService:
             
             order_id = transaction['order_id']
             if self._order_service:
-                from models import OrderStatus, PaymentStatus
-                
-                order_result = self._order_service.get_order(order_id)
-                if order_result['success']:
-                    order_data = order_result['data']
-                    
-                    self._order_service._orders[order_id].status = OrderStatus.PAID
-                    self._order_service._orders[order_id].payment_status = PaymentStatus.SUCCESS
-                    self._order_service._orders[order_id].payment_method = payment_method
-                    self._order_service._orders[order_id].payment_time = datetime.now()
-                    self._order_service._orders[order_id].updated_at = datetime.now()
+                result = self._order_service.process_payment_success(
+                    order_id=order_id,
+                    payment_method=payment_method
+                )
+                if not result['success']:
+                    transaction['status'] = 'failed'
+                    return {
+                        'success': False,
+                        'message': f'订单状态更新失败: {result["message"]}',
+                        'code': 'ORDER_UPDATE_FAILED'
+                    }
             
             return {
                 'success': True,
@@ -175,6 +175,10 @@ class PaymentService:
             }
         else:
             transaction['status'] = 'failed'
+            order_id = transaction['order_id']
+            if self._order_service:
+                self._order_service.process_payment_failed(order_id=order_id)
+            
             return {
                 'success': False,
                 'message': '支付失败',

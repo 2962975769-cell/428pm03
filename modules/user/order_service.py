@@ -7,14 +7,32 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 from decimal import Decimal
 from enum import Enum
+import threading
 
 from models import Order, OrderStatus, PaymentStatus, generate_id, generate_order_no
 
 class OrderService:
+    _instance: Optional['OrderService'] = None
+    _lock: threading.Lock = threading.Lock()
+    
+    def __new__(cls) -> 'OrderService':
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._initialized = False
+        return cls._instance
+    
     def __init__(self):
+        if self._initialized:
+            return
+        
+        self._lock = threading.RLock()
         self._orders: Dict[str, Order] = {}
         self._order_no_map: Dict[str, str] = {}
         self._user_orders: Dict[str, List[str]] = {}
+        
+        self._initialized = True
     
     def create_order(
         self,
@@ -259,6 +277,76 @@ class OrderService:
             'message': '订单状态更新成功',
             'data': self._order_to_dict(order)
         }
+    
+    def process_payment_success(
+        self,
+        order_id: str,
+        payment_method: str,
+        payment_time: Optional[datetime] = None
+    ) -> Dict[str, Any]:
+        with self._lock:
+            order = self._orders.get(order_id)
+            if not order:
+                return {
+                    'success': False,
+                    'message': '订单不存在',
+                    'code': 'ORDER_NOT_FOUND'
+                }
+            
+            if order.status != OrderStatus.PENDING_PAYMENT:
+                return {
+                    'success': False,
+                    'message': '订单状态不允许支付',
+                    'code': 'INVALID_ORDER_STATUS'
+                }
+            
+            if order.payment_status != PaymentStatus.PENDING:
+                return {
+                    'success': False,
+                    'message': '订单支付状态异常',
+                    'code': 'INVALID_PAYMENT_STATUS'
+                }
+            
+            order.status = OrderStatus.PAID
+            order.payment_status = PaymentStatus.SUCCESS
+            order.payment_method = payment_method
+            order.payment_time = payment_time or datetime.now()
+            order.updated_at = datetime.now()
+            
+            return {
+                'success': True,
+                'message': '支付成功',
+                'data': self._order_to_dict(order)
+            }
+    
+    def process_payment_failed(
+        self,
+        order_id: str
+    ) -> Dict[str, Any]:
+        with self._lock:
+            order = self._orders.get(order_id)
+            if not order:
+                return {
+                    'success': False,
+                    'message': '订单不存在',
+                    'code': 'ORDER_NOT_FOUND'
+                }
+            
+            if order.payment_status != PaymentStatus.PENDING:
+                return {
+                    'success': False,
+                    'message': '订单支付状态异常',
+                    'code': 'INVALID_PAYMENT_STATUS'
+                }
+            
+            order.payment_status = PaymentStatus.FAILED
+            order.updated_at = datetime.now()
+            
+            return {
+                'success': True,
+                'message': '支付失败',
+                'data': self._order_to_dict(order)
+            }
     
     def _get_valid_transitions(self, current_status: OrderStatus) -> List[OrderStatus]:
         transitions = {

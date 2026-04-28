@@ -382,8 +382,8 @@ class MonitoringService:
                     'today_revenue': order_stats.get('today_revenue', 0),
                     'total_orders': order_stats.get('total_orders', 0),
                     'completion_rate': round(
-                        order_stats.get('delivered', 0) / max(order_stats.get('total_orders', 1), 2
-                    ) if order_stats.get('total_orders', 0) > 0 else 0
+                        order_stats.get('delivered', 0) / max(order_stats.get('total_orders', 1), 2)
+                    ) if order_stats.get('total_orders', 0) > 0 else 0.0
                 },
                 'merchants': {
                     'total_merchants': merchant_stats.get('total_merchants', 0),
